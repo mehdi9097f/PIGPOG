@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="fa">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>FloneHub - Filtered Viewer</title>
+  <style>
+    body{font-family:sans-serif;background:#0f172a;color:#e2e8f0;padding:18px;text-align:center}
+    h1{color:#38bdf8}
+    .controls{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:12px 0}
+    select,button{background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:8px;padding:8px 12px;font-size:14px}
+    .config{background:#0b1220;border:1px solid #243042;padding:10px;border-radius:10px;margin:10px auto;width:95%;text-align:left;word-break:break-word}
+    .meta{font-size:13px;color:#94a3b8;margin-bottom:6px}
+    .btn{background:#38bdf8;color:#042029;border:none;padding:6px 10px;border-radius:6px;cursor:pointer;margin-right:8px}
+    .nores{color:#ffb86b;font-weight:bold;margin-top:16px}
+  </style>
+</head>
+<body>
+  <h1>⚡ FloneHub</h1>
+  <p>فیلتر دقیق — پروتکل، پورت، کشور را انتخاب کن؛ اگر چیزی مطابق نبود پیام مناسب نشان داده می‌شود.</p>
+
+  <div class="controls">
+    <select id="protocolSelect"><option value="all">همه پروتکل‌ها</option></select>
+    <select id="portSelect"><option value="all">همه پورت‌ها</option></select>
+    <select id="countrySelect"><option value="all">همه کشورها</option></select>
+    <button id="applyBtn" class="btn">اعمال فیلتر</button>
+    <button id="refreshBtn">🔄 به‌روزرسانی</button>
+    <button id="copyAllBtn">📋 کپی همه نتایج</button>
+  </div>
+
+  <div id="summary" class="meta"></div>
+  <div id="results"></div>
+
+  <script>
+    // ====== جایگزین شد با آدرس Worker شما ======
+    const API_URL = "https://super-lab-fcb3.mk66m4polo.workers.dev/api/configs";
+    // ================================================
+
+    let ALL = []; // دیتا از API
+
+    async function fetchDataAndBuild() {
+      document.getElementById('results').innerHTML = "<p>⏳ در حال بارگذاری...</p>";
+      try {
+        const r = await fetch(API_URL);
+        if (!r.ok) throw new Error("خطا در دریافت داده");
+        const j = await r.json();
+        ALL = j.configs || [];
+        buildSelectors(ALL);
+        showSummary(ALL.length);
+        document.getElementById('results').innerHTML = "<p>🛈 از منوها انتخاب کن و سپس «اعمال فیلتر» را بزن.</p>";
+      } catch (e) {
+        document.getElementById('results').innerHTML = "<p class='nores'>خطا در دریافت داده از سرور API.</p>";
+      }
+    }
+
+    function buildSelectors(data) {
+      const protSet = new Set();
+      const portSet = new Set();
+      const countrySet = new Set();
+
+      data.forEach(item => {
+        if (item.protocol) protSet.add(item.protocol);
+        if (item.port) portSet.add(item.port);
+        if (item.country) countrySet.add(item.country);
+      });
+
+      const prot = Array.from(protSet).sort();
+      const ports = Array.from(portSet).sort((a,b)=> {
+        if (a==="unknown") return 1;
+        if (b==="unknown") return -1;
+        return Number(a) - Number(b);
+      });
+      const countries = Array.from(countrySet).sort();
+
+      const pSel = document.getElementById('protocolSelect');
+      const portSel = document.getElementById('portSelect');
+      const cSel = document.getElementById('countrySelect');
+
+      pSel.length = 1; portSel.length = 1; cSel.length = 1;
+
+      prot.forEach(p => {
+        const o = document.createElement('option');
+        o.value = p; o.text = p.toUpperCase();
+        pSel.appendChild(o);
+      });
+
+      ports.forEach(pt => {
+        const o = document.createElement('option');
+        o.value = pt; o.text = pt;
+        portSel.appendChild(o);
+      });
+
+      countries.forEach(c => {
+        const o = document.createElement('option');
+        o.value = c; o.text = c;
+        cSel.appendChild(o);
+      });
+    }
+
+    function showSummary(total) {
+      document.getElementById('summary').textContent = `تعداد کل کانفیگ‌ها: ${total}`;
+    }
+
+    function applyFilter() {
+      const protocol = document.getElementById('protocolSelect').value;
+      const port = document.getElementById('portSelect').value;
+      const country = document.getElementById('countrySelect').value;
+
+      const results = ALL.filter(it => {
+        if (protocol !== 'all' && it.protocol !== protocol) return false;
+        if (port !== 'all' && String(it.port) !== String(port)) return false;
+        if (country !== 'all' && it.country !== country) return false;
+        return true;
+      });
+
+      renderResults(results);
+    }
+
+    function renderResults(arr) {
+      const container = document.getElementById('results');
+      container.innerHTML = '';
+      if (!arr || arr.length === 0) {
+        container.innerHTML = '<p class="nores">متاسفانه کانفیگی با این ویژگی‌ها پیدا نشد.</p>';
+        return;
+      }
+      arr.forEach(item => {
+        const d = document.createElement('div');
+        d.className = 'config';
+        d.innerHTML = `<div class="meta">پروتکل: ${item.protocol.toUpperCase()} &nbsp; | &nbsp; پورت: ${item.port} &nbsp; | &nbsp; کشور: ${item.country}</div>
+          <div style="margin-top:6px">${escapeHtml(item.link)}</div>
+          <div style="margin-top:8px">
+            <button class="btn" onclick="copyText(\`${escapeBackticks(item.link)}\`)">کپی</button>
+            <button class="btn" onclick="copyText('v2ray://' + btoa(\`${escapeBackticks(item.link)}\`))">کپی لینک اشتراک</button>
+          </div>`;
+        container.appendChild(d);
+      });
+    }
+
+    function copyText(t) {
+      navigator.clipboard.writeText(t).then(()=> alert('✅ کپی شد'));
+    }
+
+    document.getElementById('applyBtn').addEventListener('click', applyFilter);
+    document.getElementById('refreshBtn').addEventListener('click', fetchDataAndBuild);
+    document.getElementById('copyAllBtn').addEventListener('click', () => {
+      const protocol = document.getElementById('protocolSelect').value;
+      const port = document.getElementById('portSelect').value;
+      const country = document.getElementById('countrySelect').value;
+      const results = ALL.filter(it => {
+        if (protocol !== 'all' && it.protocol !== protocol) return false;
+        if (port !== 'all' && String(it.port) !== String(port)) return false;
+        if (country !== 'all' && it.country !== country) return false;
+        return true;
+      });
+      if (!results || results.length === 0) return alert('چیزی برای کپی وجود ندارد');
+      const allText = results.map(r => r.link).join('\n');
+      navigator.clipboard.writeText(allText).then(()=> alert('📦 همه نتایج کپی شد'));
+    });
+
+    function escapeBackticks(s){ return s.replace(/`/g,'\\`').replace(/\\/g,'\\\\'); }
+    function escapeHtml(s){ return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+
+    fetchDataAndBuild();
+  </script>
+</body>
+</html>
